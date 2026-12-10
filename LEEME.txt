@@ -1,0 +1,46 @@
+ANONIMIZADOR LOCAL - INSTRUCCIONES DE USO
+==========================================
+
+Este programa funciona entero en tu ordenador. No necesita internet y tiene
+bloqueado el acceso a la red: los documentos NUNCA salen de tu equipo.
+(Puedes comprobarlo: funciona igual con el wifi desconectado.)
+
+No muevas ni borres la carpeta "lib": el programa la necesita.
+
+
+ANTES DE ENVIAR UN DOCUMENTO A LA IA (Anonimizar)
+-------------------------------------------------
+1. Haz doble clic en "Anonimizador.html". Se abre en Chrome.
+2. Arrastra tu Word o PDF al recuadro (o pega el texto).
+3. Marca qué quieres ocultar: nombres, DNI, teléfonos, direcciones...
+   Si algo concreto no se detecta, escríbelo en "Términos propios".
+4. Revisa la lista de "lo detectado" y el resultado (lo oculto sale en amarillo).
+   Desmarca lo que no quieras ocultar.
+5. Si es un Word y quieres mantener el formato, pulsa
+   "Descargar Word anonimizado (con formato)" y envía ese Word a la IA.
+   Si no, pulsa "Copiar texto anonimizado" y pégalo en la IA.
+6. Pulsa "Guardar tabla de equivalencias" y guarda ese fichero en tu equipo
+   (hazlo DESPUÉS de descargar el Word).
+   ¡IMPORTANTE! Esa tabla tiene los datos reales: no la envíes nunca a nadie.
+
+Si tienes varios documentos del mismo caso, en el segundo pulsa
+"Continuar un caso: cargar tabla anterior" para que la misma persona
+tenga siempre el mismo marcador (por ejemplo [PERSONA_1]).
+
+
+CUANDO LA IA TE DEVUELVA EL INFORME (Desanonimizar)
+---------------------------------------------------
+1. Abre "Anonimizador.html" y ve a la pestaña "2. Desanonimizar".
+2. Arrastra la tabla de equivalencias que guardaste.
+3. Pega la respuesta de la IA y pulsa "Copiar texto": ya tiene los datos reales.
+   Si la IA te devolvió un Word, arrástralo al recuadro de debajo: se
+   descargará el Word con los datos reales y el mismo formato.
+
+
+LIMITACIONES
+------------
+- El formato solo se mantiene con Word. De un PDF solo se saca el texto:
+  mejor trabaja con el Word original y pásalo a PDF al final.
+- Los PDF escaneados (fotos de papel) no se pueden leer: usa el Word original.
+- Los nombres de empresas no se detectan solos: añádelos en "Términos propios".
+- Ningún detector es perfecto: revisa siempre el resultado antes de enviarlo.

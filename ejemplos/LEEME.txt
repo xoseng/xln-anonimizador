@@ -1,0 +1,29 @@
+DOCUMENTOS DE EJEMPLO - todos los datos son INVENTADOS
+
+Sirven para probar el anonimizador. Marca todas las casillas (también
+"Nº de procedimiento", "Matrículas" y "Fechas", que vienen desactivadas).
+
+01_demanda (.docx y .pdf)
+  Nombres tras "D." y "Dña." (también en MAYÚSCULAS y partidos con distinto
+  formato: negrita, cursiva, subrayado), nombre antes de "mayor de edad", DNI,
+  CIF, teléfonos, email, IBAN, NIG, "colegiada nº 2.345" y dirección completa.
+  Cabecera y pie con teléfono, email y nº de procedimiento (solo en el Word
+  con formato). "Ley 39/2015" y "15000 Euros" NO deben ocultarse.
+
+02_contrato_arrendamiento (.docx y .pdf)
+  DOÑA + nombre en mayúsculas que luego aparece en minúsculas, DNI con puntos
+  y guion, NIE, teléfonos con puntos y guiones, "colegiada número 4.821",
+  dos direcciones, "código postal", fechas, matrícula y una tabla con datos.
+
+03_burofax (.docx y .pdf)
+  Empresa (no se detecta sola: pruébala en "Términos propios"), teléfono con
+  0034, "expediente nº 456/2025", "diligencias previas 789/2024", "col. 4821".
+
+04_escaneado_sin_texto.pdf
+  PDF hecho de una imagen: el programa debe avisar de que no puede leerlo.
+
+PRUEBA DE IDA Y VUELTA CON FORMATO
+  1. Carga 02_contrato_arrendamiento.docx y pulsa "Descargar Word anonimizado".
+  2. Guarda la tabla de equivalencias.
+  3. En "2. Desanonimizar", carga la tabla y arrastra el Word anonimizado.
+  4. El Word restaurado debe ser igual al original, con su formato.

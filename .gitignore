@@ -1,0 +1,12 @@
+# Nunca subir documentos de trabajo...
+*.docx
+*.pdf
+
+# ...salvo los de ejemplo (datos inventados)
+!ejemplos/*.docx
+!ejemplos/*.pdf
+
+# Y nunca, en ninguna carpeta, tablas de equivalencias ni resultados
+*.equivalencias.json
+*.anonimizado.*
+*.restaurado.*

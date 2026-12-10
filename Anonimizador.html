@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<!--
+  SEGURIDAD: esta cabecera hace que Chrome BLOQUEE cualquier conexión a internet
+  desde esta página (connect-src 'none', sin imágenes, fuentes ni formularios externos).
+  Los scripts solo pueden cargarse desde esta misma carpeta (lib/).
+  No la quites: es la garantía de que los datos no salen del equipo.
+-->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anonimizador local</title>
+<!--
+  Anonimizador local
+  Autor: Xosé Brais Noya García (@xoseng) — coautor: Claude (Anthropic)
+
+  ESTRUCTURA DE ESTE FICHERO
+    1. CONFIGURACIÓN  -> lista TIPOS_DE_DATO (más abajo, en el <script>). Para añadir
+                         un tipo de dato nuevo basta con copiar un bloque y cambiarlo.
+    2. INTERFAZ       -> HTML y estilos.
+    3. LÓGICA         -> lectura de documentos, detección, sustitución y reversión.
+
+  Las librerías de lib/ (lectura de Word y PDF) no hay que tocarlas.
+-->
+<style>
+:root{
+  --bg:#f6f7f9; --card:#ffffff; --text:#1d2330; --muted:#5d6678; --line:#dde1e8;
+  --accent:#1f5fbf; --accent-text:#ffffff; --ok:#1d7a46; --warn:#a05a00; --danger:#b42318;
+  --mark:#fff1b8; --mark-text:#5a4300; --mark-line:#e8c84a;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#14171d; --card:#1c2028; --text:#e6e9ef; --muted:#9aa3b5; --line:#2e3440;
+    --accent:#5b9bff; --accent-text:#0d1420; --ok:#5fd394; --warn:#f0b35a; --danger:#ff8a80;
+    --mark:#4a3d0f; --mark-text:#ffe9a3; --mark-line:#8a7222;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 20px;
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px}
+header h1{font-size:20px;margin:0}
+.badge{font-size:13px;color:var(--ok);border:1px solid var(--ok);border-radius:999px;padding:2px 10px}
+.tabs{display:flex;gap:6px;margin-left:auto}
+.tab{border:1px solid var(--line);background:transparent;color:var(--text);padding:8px 16px;
+  border-radius:8px;cursor:pointer;font:inherit}
+.tab.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.panel{display:none}.panel.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+.card h2{font-size:17px;margin:0 0 4px}
+.hint{color:var(--muted);font-size:14px;margin:0 0 12px}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer;color:var(--muted)}
+.drop.over{border-color:var(--accent);color:var(--accent)}
+.drop strong{color:var(--text)}
+textarea{width:100%;min-height:180px;border:1px solid var(--line);border-radius:8px;padding:10px;
+  background:var(--bg);color:var(--text);font:14px/1.5 Consolas,"Cascadia Mono",monospace;resize:vertical}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 16px}
+label.chk{display:flex;gap:8px;align-items:flex-start;cursor:pointer;padding:3px 0}
+label.chk input{margin-top:4px;width:17px;height:17px}
+label.chk small{display:block;color:var(--muted);font-size:12.5px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+button.btn{border:1px solid var(--accent);background:var(--accent);color:var(--accent-text);
+  padding:9px 16px;border-radius:8px;cursor:pointer;font:inherit}
+button.btn.sec{background:transparent;color:var(--accent)}
+button.btn:disabled{opacity:.45;cursor:default}
+.status{font-size:14px;color:var(--muted)}
+.status.ok{color:var(--ok)}.status.warn{color:var(--warn)}.status.err{color:var(--danger)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600}
+td.val{word-break:break-word}
+code{font-family:Consolas,monospace;font-size:13px}
+.preview{white-space:pre-wrap;word-wrap:break-word;border:1px solid var(--line);border-radius:8px;padding:12px;
+  max-height:420px;overflow:auto;background:var(--bg);font:14px/1.6 Consolas,"Cascadia Mono",monospace}
+.preview mark{background:var(--mark);color:var(--mark-text);border:1px solid var(--mark-line);border-radius:4px;padding:0 2px}
+.aviso{border-left:4px solid var(--warn);padding:8px 12px;background:var(--bg);font-size:14px;margin-top:12px}
+.empty{color:var(--muted);font-size:14px;padding:8px 0}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Anonimizador local</h1>
+  <span class="badge" title="Esta página tiene bloqueado el acceso a internet">🔒 Sin conexión: nada sale de este equipo</span>
+  <nav class="tabs">
+    <button class="tab on" data-tab="anon">1. Anonimizar</button>
+    <button class="tab" data-tab="desanon">2. Desanonimizar</button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================= PESTAÑA 1: ANONIMIZAR ======================= -->
+<section class="panel on" id="panel-anon">
+
+  <div class="card">
+    <h2>1. Documento</h2>
+    <p class="hint">Arrastra aquí un Word (.docx), un PDF o un .txt, o pega el texto directamente en el cuadro.</p>
+    <div class="drop" id="drop-doc"><strong>Arrastra el documento aquí</strong> o haz clic para elegirlo
+      <input type="file" id="file-doc" accept=".docx,.pdf,.txt,.md" hidden></div>
+    <p class="status" id="st-doc"></p>
+    <textarea id="txt-original" placeholder="…o pega aquí el texto"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>2. Qué quieres ocultar</h2>
+    <p class="hint">Marca solo lo que necesites ocultar en este documento.</p>
+    <div class="grid" id="tipos"></div>
+    <h2 style="margin-top:16px">Términos propios <span class="status">(opcional)</span></h2>
+    <p class="hint">Nombres, empresas o cualquier dato que quieras ocultar siempre. Uno por línea. No distingue mayúsculas ni tildes.</p>
+    <textarea id="txt-terminos" style="min-height:90px" placeholder="Pepito Pérez&#10;Construcciones Ejemplo S.L."></textarea>
+    <div class="row">
+      <button class="btn sec" id="btn-cargar-tabla-anon">Continuar un caso: cargar tabla anterior</button>
+      <input type="file" id="file-tabla-anon" accept=".json" hidden>
+      <span class="status" id="st-tabla-anon">Opcional: así varios documentos del mismo caso usan los mismos marcadores.</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>3. Revisa lo detectado</h2>
+    <p class="hint">Desmarca lo que no quieras ocultar. Si falta algo, añádelo en «Términos propios».</p>
+    <div id="lista-detectados"><p class="empty">Aún no hay texto.</p></div>
+  </div>
+
+  <div class="card">
+    <h2>4. Resultado</h2>
+    <p class="hint">Este es el texto que puedes enviar a la IA. Los datos ocultos aparecen resaltados.</p>
+    <div class="preview" id="preview"></div>
+    <div class="row">
+      <button class="btn" id="btn-copiar-anon" disabled>Copiar texto anonimizado</button>
+      <button class="btn sec" id="btn-descargar-anon" disabled>Descargar .txt</button>
+      <button class="btn sec" id="btn-word-anon" hidden>Descargar Word anonimizado (con formato)</button>
+      <button class="btn sec" id="btn-guardar-tabla" disabled>Guardar tabla de equivalencias</button>
+      <span class="status" id="st-anon"></span>
+    </div>
+    <p class="aviso">⚠️ La <strong>tabla de equivalencias</strong> contiene los datos reales. Guárdala en tu equipo para poder desanonimizar después y <strong>no la envíes nunca</strong> a la IA ni a nadie.</p>
+  </div>
+</section>
+
+<!-- ======================= PESTAÑA 2: DESANONIMIZAR ======================= -->
+<section class="panel" id="panel-desanon">
+  <div class="card">
+    <h2>1. Tabla de equivalencias</h2>
+    <p class="hint">Carga el fichero <code>.equivalencias.json</code> que guardaste al anonimizar.</p>
+    <div class="drop" id="drop-tabla"><strong>Arrastra la tabla aquí</strong> o haz clic para elegirla
+      <input type="file" id="file-tabla" accept=".json" hidden></div>
+    <p class="status" id="st-tabla"></p>
+  </div>
+  <div class="card">
+    <h2>2. Texto con marcadores</h2>
+    <p class="hint">Pega aquí la respuesta de la IA (con marcadores como <code>[PERSONA_1]</code>).</p>
+    <textarea id="txt-marcado"></textarea>
+    <p class="hint" style="margin-top:14px">¿La IA te ha devuelto un Word? Arrástralo aquí y se descargará con los datos reales y el mismo formato.</p>
+    <div class="drop" id="drop-word-marcado"><strong>Arrastra un Word (.docx) con marcadores</strong> o haz clic para elegirlo
+      <input type="file" id="file-word-marcado" accept=".docx" hidden></div>
+    <p class="status" id="st-word-real"></p>
+  </div>
+  <div class="card">
+    <h2>3. Texto con los datos reales</h2>
+    <div class="preview" id="preview-real"></div>
+    <div class="row">
+      <button class="btn" id="btn-copiar-real" disabled>Copiar texto</button>
+      <button class="btn sec" id="btn-descargar-real" disabled>Descargar .txt</button>
+      <span class="status" id="st-real"></span>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- Librerías locales (no tocar): lectura de Word, escritura de Word y lectura de PDF -->
+<script src="lib/mammoth.browser.min.js"></script>
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pdf.worker.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+
+<script>
+"use strict";
+/* =====================================================================
+   1. CONFIGURACIÓN
+   Cada tipo de dato tiene:
+     id        identificador interno (sin espacios)
+     nombre    texto de la casilla
+     ayuda     ejemplo que se muestra bajo la casilla
+     marcador  palabra que se usa en el texto anonimizado: [MARCADOR_1], [MARCADOR_2]…
+     activo    true = casilla marcada por defecto
+     patrones  lista de expresiones regulares. Si una tiene un grupo llamado (?<v>…),
+               solo se oculta esa parte (p. ej. el número, no la palabra «colegiado»).
+   El orden importa: si dos tipos se solapan, gana el más largo y, a igualdad, el primero.
+   ===================================================================== */
+
+const B0 = String.raw`(?<![\p{L}\p{N}])`;   // inicio de palabra (válido con tildes)
+const B1 = String.raw`(?![\p{L}\p{N}])`;    // fin de palabra
+const NOMBRE = String.raw`(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})(?:(?:[ \t\-]+|[ \t]*\n[ \t]*)(?:(?:de|del|de la|de los|de las|y|DE|DEL|DE LA|Y)\s+)?(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})){0,4}`;
+const NOMBRE_LARGO = String.raw`(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})(?:(?:[ \t\-]+|[ \t]*\n[ \t]*)(?:(?:de|del|de la|de los|de las|y|DE|DEL|DE LA|Y)\s+)?(?:\p{Lu}\p{Ll}+|\p{Lu}{2,})){1,4}`;
+const NUM_DOC = String.raw`(?:n(?:úm(?:ero)?|[º°o]|\.º)?\.?\s*)?:?\s*`;
+const re = (s, flags = "gu") => new RegExp(s, flags);
+
+const TIPOS_DE_DATO = [
+  { id: "email", nombre: "Emails", ayuda: "nombre@dominio.es", marcador: "EMAIL", activo: true,
+    patrones: [ /[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+/gu ] },
+
+  { id: "iban", nombre: "Cuentas bancarias (IBAN)", ayuda: "ES91 2100 0418 4502 0005 1332", marcador: "IBAN", activo: true,
+    patrones: [ re(B0 + String.raw`[A-Z]{2}\d{2}(?:[ \-]?[A-Z0-9]{4}){3,7}(?:[ \-]?[A-Z0-9]{1,4})?` + B1) ] },
+
+  { id: "nig", nombre: "NIG judicial", ayuda: "NIG 15078 42 1 2024 0001234", marcador: "NIG", activo: true,
+    patrones: [ re(String.raw`N\.?I\.?G\.?\s*:?\s*(?<v>\d{5}\s?\d{2}\s?\d\s?\d{4}\s?\d{7})`, "giu") ] },
+
+  { id: "dni", nombre: "DNI / NIE / CIF", ayuda: "12345678Z · X1234567L · B12345678", marcador: "DNI", activo: true,
+    patrones: [ re(B0 + String.raw`(?:\d{1,2}\.?\d{3}\.?\d{3}[ \-]?[A-Z]|[XYZ][ \-]?\d{7}[ \-]?[A-Z]|[ABCDEFGHJNPQRSUVW][ \-]?\d{7}[0-9A-J])` + B1, "giu") ] },
+
+  { id: "telefono", nombre: "Teléfonos", ayuda: "981 123 456 · +34 600 12 34 56", marcador: "TELEFONO", activo: true,
+    patrones: [ re(B0 + String.raw`(?:(?:\+|00)34[ .\-]?)?[6789]\d{2}(?:[ .\-]?\d){6}` + B1 + String.raw`(?!\s*(?:€|euros?|EUR))`, "giu") ] },
+
+  { id: "colegiado", nombre: "Nº de colegiado", ayuda: "colegiado nº 1234 · Col. 2.345", marcador: "COLEGIADO", activo: true,
+    patrones: [
+      re(String.raw`(?:colegiad[oa]s?|col\.)\s*` + NUM_DOC + String.raw`(?:de\s+colegiad[oa]\s*:?\s*)?(?<v>\d{1,3}(?:\.\d{3})+|\d{1,6})` + B1, "giu"),
+      re(String.raw`n(?:úm(?:ero)?|[º°o])\.?\s*(?:de\s+)?colegiad[oa]\s*:?\s*(?<v>\d{1,3}(?:\.\d{3})+|\d{1,6})` + B1, "giu"),
+    ] },
+
+  { id: "procedimiento", nombre: "Nº de procedimiento / autos", ayuda: "Procedimiento Ordinario nº 123/2024", marcador: "PROCEDIMIENTO", activo: false,
+    patrones: [ re(String.raw`(?:procedimiento|autos|recurso|rollo|ejecutoria|diligencias|juicio|expediente|exp\.|P\.\s?O\.|J\.\s?V\.|D\.\s?P\.)[\s\p{L}.]{0,30}?` + NUM_DOC + String.raw`(?<v>\d{1,6}\s*\/\s*\d{2,4})` + B1, "giu") ] },
+
+  { id: "matricula", nombre: "Matrículas", ayuda: "1234 BCD", marcador: "MATRICULA", activo: false,
+    patrones: [ re(B0 + String.raw`\d{4}[ \-]?[BCDFGHJKLMNPRSTVWXYZ]{3}` + B1) ] },
+
+  { id: "direccion", nombre: "Direcciones", ayuda: "C/ Real, 12, 3º B …", marcador: "DIRECCION", activo: true,
+    patrones: [ re(String.raw`(?:C\/|c\/|Calle|CALLE|Avda\.?|AVDA\.?|Av\.|Avenida|AVENIDA|Plaza|PLAZA|Pza\.?|Praza|PRAZA|Rúa|RÚA|R\/|Paseo|PASEO|P[º°]|Camino|CAMINO|Carretera|CARRETERA|Ctra\.?|Travesía|TRAVESÍA|Trav\.?|Ronda|RONDA|Glorieta|Urbanización|URBANIZACIÓN|Urb\.|Lugar|LUGAR|Polígono|POLÍGONO|Pol\.)\s+\S[^\n;]{0,120}?(?=[.;]\s|[.;]?$|\n|\)|,\s*(?!(?:bajo|izq|dcha|derecha|izquierda|puerta|pta|piso|portal|esc|escalera|planta|local|n[º°o]|s\/n)(?!\p{L}))\p{Ll})`, "gmu") ] },
+
+  { id: "cp", nombre: "Códigos postales", ayuda: "C.P. 15701 · 15701 Santiago", marcador: "CP", activo: true,
+    patrones: [
+      re(String.raw`(?:C\.\s?P\.|código postal)\s*:?\s*(?<v>(?:0[1-9]|[1-4]\d|5[0-2])\d{3})` + B1, "giu"),
+      re(String.raw`(?<![\p{L}\p{N}.,])(?:0[1-9]|[1-4]\d|5[0-2])\d{3}(?=\s+\p{Lu}\p{Ll})(?!\s+(?:Euros?|EUR))`),
+    ] },
+
+  { id: "persona", nombre: "Nombres de personas", ayuda: "D. José Pérez · Dña. Ana Gómez · … con DNI", marcador: "PERSONA", activo: true,
+    patrones: [
+      re(String.raw`(?<!\p{L})(?:D\.ª|Dª\.?|D\.|Dña\.?|DÑA\.?|Doña|DOÑA|Don|DON|Sra\.|SRA\.|Srta\.|Sr\.|SR\.|Señora|SEÑORA|Señor|SEÑOR)\s+(?<v>` + NOMBRE + ")"),
+      re(String.raw`(?<!\p{L})(?!(?:Comparece|Comparecen|Interviene|Intervienen|Que|El|La|Los|Las|Dicho|Dicha|De|Y|En|Por|Don|DON|Doña|DOÑA|D\.|Dña\.|DÑA\.|Sr\.|Sra\.|SR\.|SRA\.|Señor|Señora|SEÑOR|SEÑORA)\s)(?<v>` + NOMBRE_LARGO + String.raw`)(?=,?\s+(?:mayor de edad|con D\.?N\.?I|con N\.?I\.?E|provist[oa]|vecin[oa] de))`),
+    ] },
+
+  { id: "fecha", nombre: "Fechas", ayuda: "12/03/1980 · 12 de marzo de 1980", marcador: "FECHA", activo: false,
+    patrones: [ re(String.raw`(?<!\p{N})\d{1,2}[\/.\-]\d{1,2}[\/.\-](?:\d{4}|\d{2})(?!\p{N})|(?<!\p{N})\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|se?ptiembre|octubre|noviembre|diciembre)(?:\s+de\s+\d{4})?`, "giu") ] },
+];
+
+/* Marcador de los «Términos propios» */
+const MARCADOR_TERMINOS = "DATO";
+
+/* =====================================================================
+   3. LÓGICA
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const estado = {
+  nombreDoc: "documento",
+  tablaPrevia: {},        // "[PERSONA_1]" -> "José Pérez" (cargada para continuar un caso)
+  excluidos: new Set(),   // claves de valores que el usuario ha desmarcado
+  resultado: null,        // { texto, tabla, trozos }
+  tablaDesanon: null,
+};
+
+/* ---------- Utilidades ---------- */
+const clave = (s) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase("es");
+const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+const sinExtension = (n) => n.replace(/\.[^.]+$/, "") || "documento";
+
+/* Convierte un texto en una expresión que ignora tildes, mayúsculas y espacios extra */
+function patronFlexible(texto) {
+  const grupos = { a: "aáàäâ", e: "eéèëê", i: "iíìïî", o: "oóòöô", u: "uúùüû", n: "nñ", c: "cç" };
+  const base = (ch) => ch.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  let out = "";
+  for (const ch of texto.trim()) {
+    if (/\s/.test(ch)) { if (!out.endsWith("\\s+")) out += "\\s+"; continue; }
+    const b = base(ch);
+    if (grupos[b]) { const g = grupos[b]; out += "[" + g + g.toUpperCase() + "]"; }
+    else out += escRe(ch);
+  }
+  return new RegExp(B0 + out + B1, "giu");
+}
+
+/* ---------- Lectura de documentos ---------- */
+async function leerDocumento(fichero) {
+  const ext = fichero.name.split(".").pop().toLowerCase();
+  if (ext === "txt" || ext === "md") return await fichero.text();
+  const datos = await fichero.arrayBuffer();
+  if (ext === "docx") {
+    const r = await mammoth.extractRawText({ arrayBuffer: datos });
+    return r.value.replace(/\n{3,}/g, "\n\n").trim();
+  }
+  if (ext === "pdf") {
+    const pdf = await pdfjsLib.getDocument({
+      data: new Uint8Array(datos), isEvalSupported: false, useSystemFonts: true,
+      disableFontFace: true, useWorkerFetch: false,
+    }).promise;
+    const paginas = [];
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const contenido = await (await pdf.getPage(p)).getTextContent();
+      let t = "";
+      for (const it of contenido.items) { t += it.str ?? ""; if (it.hasEOL) t += "\n"; }
+      paginas.push(t.trim());
+    }
+    const texto = paginas.join("\n\n").trim();
+    if (!texto) throw new Error("El PDF no contiene texto (¿es un escaneo o una foto?).");
+    return texto;
+  }
+  throw new Error("Formato no admitido. Usa .docx, .pdf o .txt");
+}
+
+/* ---------- Detección ---------- */
+function opcionesActuales() {
+  return {
+    tipos: new Set([...document.querySelectorAll("#tipos input:checked")].map((i) => i.value)),
+    terminos: $("txt-terminos").value.split("\n").map((s) => s.trim()).filter((s) => s.length >= 2),
+  };
+}
+const tipoDeMarca = (m) => m.replace(/^\[|_\d+\]$/g, "");
+
+// fijos: lista de [marca, valor] que se buscan siempre (tabla anterior o valores ya detectados)
+function buscarCoincidencias(texto, opciones, fijos) {
+  const encontrados = [];
+  const anadir = (re, marcador, prioridad) => {
+    re.lastIndex = 0;
+    for (const m of texto.matchAll(re)) {
+      let valor = m[0], inicio = m.index;
+      if (m.groups && m.groups.v !== undefined) {
+        valor = m.groups.v;
+        inicio = m.index + m[0].indexOf(valor);
+      }
+      valor = valor.replace(/[\s,]+$/, "");
+      if (!valor.trim()) continue;
+      encontrados.push({ inicio, fin: inicio + valor.length, valor, marcador, prioridad });
+    }
+  };
+  // Prioridad 0: valores ya conocidos. 1: términos propios. 2+: tipos de dato.
+  for (const [marca, valor] of fijos) anadir(patronFlexible(valor), tipoDeMarca(marca), 0);
+  opciones.terminos.forEach((t) => anadir(patronFlexible(t), MARCADOR_TERMINOS, 1));
+  TIPOS_DE_DATO.forEach((tipo, i) => {
+    if (opciones.tipos.has(tipo.id)) tipo.patrones.forEach((re) => anadir(re, tipo.marcador, 2 + i));
+  });
+  return encontrados;
+}
+
+function resolverSolapes(lista) {
+  lista.sort((a, b) => a.inicio - b.inicio || (b.fin - b.inicio) - (a.fin - a.inicio) || a.prioridad - b.prioridad);
+  const elegidos = [];
+  let hasta = -1;
+  for (const c of lista) {
+    if (c.inicio >= hasta) { elegidos.push(c); hasta = c.fin; }
+    else {
+      const ult = elegidos[elegidos.length - 1];
+      // Si empiezan igual, gana el de menor prioridad (valores conocidos / términos propios)
+      if (c.prioridad < ult.prioridad && c.inicio === ult.inicio) { elegidos[elegidos.length - 1] = c; hasta = c.fin; }
+    }
+  }
+  return elegidos;
+}
+
+/* El «contexto» guarda la tabla de marcadores para que el mismo dato reciba siempre el mismo */
+function nuevoContexto(tablaInicial) {
+  const ctx = { tabla: { ...tablaInicial }, porClave: new Map(), contadores: {} };
+  for (const [marca, valor] of Object.entries(ctx.tabla)) {
+    const [, tipo, n] = marca.match(/^\[(.+)_(\d+)\]$/) || [];
+    if (tipo) ctx.contadores[tipo] = Math.max(ctx.contadores[tipo] || 0, +n);
+    ctx.porClave.set(clave(valor), marca);
+  }
+  return ctx;
+}
+const esMayusculas = (v) => /\p{Ll}/u.test(v) === false && /\p{Lu}/u.test(v);
+const clonarContexto = (ctx) => ({ tabla: { ...ctx.tabla }, porClave: new Map(ctx.porClave), contadores: { ...ctx.contadores } });
+
+/* Detecta los datos de un texto y les asigna marcador. Devuelve la lista de coincidencias. */
+function detectar(texto, opciones, ctx, fijos) {
+  let coinc = resolverSolapes(buscarCoincidencias(texto, opciones, fijos));
+
+  // Propagación: si un nombre se detectó una vez (p. ej. tras «D.»), ocultarlo también donde aparezca sin título
+  const yaVistos = new Map();
+  coinc.forEach((c) => { if (c.valor.length >= 4 && !yaVistos.has(clave(c.valor))) yaVistos.set(clave(c.valor), c); });
+  const extra = [];
+  for (const c of yaVistos.values()) {
+    for (const m of texto.matchAll(patronFlexible(c.valor))) {
+      extra.push({ inicio: m.index, fin: m.index + m[0].length, valor: m[0], marcador: c.marcador, prioridad: c.prioridad });
+    }
+  }
+  coinc = resolverSolapes(coinc.concat(extra));
+
+  for (const c of coinc) {
+    const k = clave(c.valor);
+    let marca = ctx.porClave.get(k);
+    if (!marca) {
+      ctx.contadores[c.marcador] = (ctx.contadores[c.marcador] || 0) + 1;
+      marca = `[${c.marcador}_${ctx.contadores[c.marcador]}]`;
+      ctx.porClave.set(k, marca);
+      ctx.tabla[marca] = c.valor.replace(/\s+/g, " ").trim();
+    } else if (esMayusculas(ctx.tabla[marca]) && !esMayusculas(c.valor)) {
+      // Si el mismo dato aparece en MAYÚSCULAS y en minúsculas, se guarda la forma normal
+      ctx.tabla[marca] = c.valor.replace(/\s+/g, " ").trim();
+    }
+    c.marca = marca; c.clave = k;
+  }
+  return coinc;
+}
+
+function anonimizar(texto) {
+  const opciones = opcionesActuales();
+  const ctx = nuevoContexto(estado.tablaPrevia);
+  const coinc = detectar(texto, opciones, ctx, Object.entries(estado.tablaPrevia));
+
+  const detectados = new Map(); // clave -> {valor, marca, veces}
+  for (const c of coinc) {
+    const d = detectados.get(c.clave) || { valor: ctx.tabla[c.marca], marca: c.marca, veces: 0 };
+    d.veces++; detectados.set(c.clave, d);
+  }
+
+  // Construir el texto final respetando lo que el usuario haya desmarcado
+  let salida = "", html = "", pos = 0;
+  const tablaFinal = {};
+  for (const c of coinc) {
+    salida += texto.slice(pos, c.inicio); html += escHtml(texto.slice(pos, c.inicio));
+    if (estado.excluidos.has(c.clave)) {
+      salida += c.valor; html += escHtml(c.valor);
+    } else {
+      salida += c.marca; html += `<mark title="${escHtml(c.valor)}">${escHtml(c.marca)}</mark>`;
+      tablaFinal[c.marca] = ctx.tabla[c.marca];
+    }
+    pos = c.fin;
+  }
+  salida += texto.slice(pos); html += escHtml(texto.slice(pos));
+  // Conservar en la tabla los datos de la tabla previa aunque no aparezcan en este documento
+  for (const [m, v] of Object.entries(estado.tablaPrevia)) if (!(m in tablaFinal)) tablaFinal[m] = v;
+
+  return { texto: salida, html, tabla: tablaFinal, detectados, ctx, opciones };
+}
+
+/* ---------- Word (.docx) conservando el formato ----------
+   Un .docx es un zip con XML. Word parte el texto en trozos (<w:t>) con formato propio, y un
+   dato puede quedar repartido entre varios. Por eso se trabaja párrafo a párrafo: se une su
+   texto, se calculan los cambios y se reparten entre los trozos sin tocar el formato. */
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const XML_NS = "http://www.w3.org/XML/1998/namespace";
+const PARTES_WORD = /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/;
+
+function aplicarCambio(trozos, c) {
+  let puesto = false;
+  for (const tr of trozos) {
+    if (tr.ini >= c.fin || tr.ini + tr.len <= c.inicio) continue;
+    const a = Math.max(c.inicio, tr.ini) - tr.ini;
+    const b = Math.min(c.fin, tr.ini + tr.len) - tr.ini;
+    tr.txt = tr.txt.slice(0, a) + (puesto ? "" : c.nuevo) + tr.txt.slice(b);
+    puesto = true;
+  }
+}
+
+// transformar(textoDelParrafo) devuelve [{inicio, fin, nuevo}]
+async function transformarWord(buffer, transformar) {
+  const zip = await JSZip.loadAsync(buffer);
+  for (const ruta of Object.keys(zip.files).filter((r) => PARTES_WORD.test(r))) {
+    const original = await zip.file(ruta).async("string");
+    const declaracion = (original.match(/^<\?xml[^>]*\?>/) || [""])[0];
+    const doc = new DOMParser().parseFromString(original, "application/xml");
+    if (doc.getElementsByTagName("parsererror").length) throw new Error("No se pudo interpretar " + ruta);
+
+    const porParrafo = new Map();
+    for (const t of doc.getElementsByTagNameNS(W_NS, "t")) {
+      let p = t.parentNode;
+      while (p && !(p.namespaceURI === W_NS && p.localName === "p")) p = p.parentNode;
+      if (!p) continue;
+      if (!porParrafo.has(p)) porParrafo.set(p, []);
+      porParrafo.get(p).push(t);
+    }
+    let cambiado = false;
+    for (const nodos of porParrafo.values()) {
+      const trozos = [];
+      let texto = "";
+      for (const n of nodos) { trozos.push({ n, ini: texto.length, len: n.textContent.length, txt: n.textContent }); texto += n.textContent; }
+      const cambios = transformar(texto).sort((x, y) => y.inicio - x.inicio);
+      if (!cambios.length) continue;
+      cambios.forEach((c) => aplicarCambio(trozos, c));
+      for (const tr of trozos) {
+        if (tr.n.textContent === tr.txt) continue;
+        tr.n.textContent = tr.txt;
+        tr.n.setAttributeNS(XML_NS, "xml:space", "preserve");
+        cambiado = true;
+      }
+    }
+    if (cambiado) {
+      const xml = new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, "");
+      zip.file(ruta, (declaracion ? declaracion + "\r\n" : "") + xml);
+    }
+  }
+  return await zip.generateAsync({
+    type: "blob", compression: "DEFLATE",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+}
+
+async function wordAnonimizado() {
+  const r = estado.resultado;
+  const ctx = clonarContexto(r.ctx);
+  const fijos = Object.entries(ctx.tabla).filter(([m, v]) => v.length >= 4 || m in estado.tablaPrevia);
+  const usadas = {};
+  const blob = await transformarWord(estado.docxBuffer, (texto) =>
+    detectar(texto, r.opciones, ctx, fijos)
+      .filter((c) => !estado.excluidos.has(c.clave))
+      .map((c) => { usadas[c.marca] = ctx.tabla[c.marca]; return { inicio: c.inicio, fin: c.fin, nuevo: c.marca }; }));
+  const nuevas = Object.keys(usadas).filter((m) => !(m in r.tabla));
+  Object.assign(r.tabla, usadas);
+  return { blob, nuevas };
+}
+
+async function wordRestaurado(buffer, tabla) {
+  const marcas = {};
+  for (const [m, v] of Object.entries(tabla)) marcas[m.toUpperCase()] = v;
+  let usados = 0;
+  const faltan = new Set();
+  const blob = await transformarWord(buffer, (texto) => {
+    const cambios = [];
+    for (const m of texto.matchAll(RE_MARCA)) {
+      const k = `[${m[1].toUpperCase()}]`;
+      if (k in marcas) { cambios.push({ inicio: m.index, fin: m.index + m[0].length, nuevo: marcas[k] }); usados++; }
+      else faltan.add(k);
+    }
+    return cambios;
+  });
+  return { blob, usados, faltan: [...faltan] };
+}
+
+/* ---------- Desanonimizar ---------- */
+const RE_MARCA = /\[\s*([A-ZÁÉÍÓÚÑ]+(?:_[A-ZÁÉÍÓÚÑ]+)*_\d+)\s*\]/giu;
+function desanonimizar(texto, tabla) {
+  const faltan = new Set();
+  let usados = 0;
+  const marcas = {};
+  for (const [m, v] of Object.entries(tabla)) marcas[m.toUpperCase()] = v;
+  let html = "";
+  let pos = 0;
+  let salida = "";
+  for (const m of texto.matchAll(RE_MARCA)) {
+    const k = `[${m[1].toUpperCase()}]`;
+    salida += texto.slice(pos, m.index); html += escHtml(texto.slice(pos, m.index));
+    if (k in marcas) { salida += marcas[k]; html += `<mark title="${escHtml(k)}">${escHtml(marcas[k])}</mark>`; usados++; }
+    else { salida += m[0]; html += escHtml(m[0]); faltan.add(k); }
+    pos = m.index + m[0].length;
+  }
+  salida += texto.slice(pos); html += escHtml(texto.slice(pos));
+  return { texto: salida, html, usados, faltan: [...faltan] };
+}
+
+/* ---------- Guardar / copiar ---------- */
+function descargar(nombre, contenido, tipo = "text/plain;charset=utf-8") {
+  const datos = contenido instanceof Blob ? contenido : new Blob([contenido], { type: tipo });
+  const url = URL.createObjectURL(datos);
+  const a = Object.assign(document.createElement("a"), { href: url, download: nombre });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function copiar(texto, st) {
+  try { await navigator.clipboard.writeText(texto); }
+  catch {
+    const t = Object.assign(document.createElement("textarea"), { value: texto });
+    document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+  }
+  ponerEstado(st, "Copiado ✔", "ok");
+}
+function ponerEstado(el, msg, clase = "") { el.textContent = msg; el.className = "status " + clase; }
+
+async function leerTabla(fichero) {
+  const datos = JSON.parse(await fichero.text());
+  const tabla = datos.equivalencias || datos;
+  if (typeof tabla !== "object" || !Object.keys(tabla).every((k) => /^\[.+_\d+\]$/.test(k))) {
+    throw new Error("No parece una tabla de equivalencias válida.");
+  }
+  return tabla;
+}
+
+/* =====================================================================
+   2. INTERFAZ (conexión de botones)
+   ===================================================================== */
+function pintarTipos() {
+  $("tipos").innerHTML = TIPOS_DE_DATO.map((t) => `
+    <label class="chk"><input type="checkbox" value="${t.id}" ${t.activo ? "checked" : ""}>
+      <span>${escHtml(t.nombre)}<small>${escHtml(t.ayuda)}</small></span></label>`).join("");
+}
+
+function pintarDetectados(detectados) {
+  if (!detectados.size) { $("lista-detectados").innerHTML = '<p class="empty">No se ha detectado nada con las opciones marcadas.</p>'; return; }
+  const filas = [...detectados.entries()]
+    .sort((a, b) => a[1].marca.localeCompare(b[1].marca, "es", { numeric: true }))
+    .map(([k, d]) => `<tr>
+      <td><input type="checkbox" data-clave="${escHtml(k)}" ${estado.excluidos.has(k) ? "" : "checked"}></td>
+      <td><code>${escHtml(d.marca)}</code></td><td class="val">${escHtml(d.valor)}</td><td>${d.veces}</td></tr>`).join("");
+  $("lista-detectados").innerHTML = `
+    <div class="row" style="margin:0 0 8px"><button class="btn sec" id="btn-todos">Marcar todos</button>
+    <button class="btn sec" id="btn-ninguno">Desmarcar todos</button></div>
+    <table><thead><tr><th>Ocultar</th><th>Marcador</th><th>Dato</th><th>Veces</th></tr></thead><tbody>${filas}</tbody></table>`;
+  $("btn-todos").onclick = () => { estado.excluidos.clear(); actualizar(); };
+  $("btn-ninguno").onclick = () => { detectados.forEach((_, k) => estado.excluidos.add(k)); actualizar(); };
+}
+
+function actualizar() {
+  const texto = $("txt-original").value;
+  const hay = texto.trim().length > 0;
+  ["btn-copiar-anon", "btn-descargar-anon", "btn-guardar-tabla"].forEach((id) => ($(id).disabled = !hay));
+  if (!hay) {
+    $("preview").innerHTML = ""; $("lista-detectados").innerHTML = '<p class="empty">Aún no hay texto.</p>';
+    estado.resultado = null; ponerEstado($("st-anon"), ""); return;
+  }
+  const r = anonimizar(texto);
+  estado.resultado = r;
+  $("preview").innerHTML = r.html;
+  pintarDetectados(r.detectados);
+  const n = Object.keys(r.tabla).length;
+  ponerEstado($("st-anon"), `${n} dato${n === 1 ? "" : "s"} oculto${n === 1 ? "" : "s"}`, "ok");
+}
+
+let temporizador;
+const actualizarPronto = () => { clearTimeout(temporizador); temporizador = setTimeout(actualizar, 250); };
+
+function zonaArrastre(zona, input, alSoltar) {
+  zona.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => input.files[0] && alSoltar(input.files[0]));
+  zona.addEventListener("dragover", (e) => { e.preventDefault(); zona.classList.add("over"); });
+  zona.addEventListener("dragleave", () => zona.classList.remove("over"));
+  zona.addEventListener("drop", (e) => {
+    e.preventDefault(); zona.classList.remove("over");
+    if (e.dataTransfer.files[0]) alSoltar(e.dataTransfer.files[0]);
+  });
+}
+// Evita que soltar un fichero fuera de las zonas lo abra en el navegador
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => e.preventDefault());
+
+function iniciar() {
+  pintarTipos();
+
+  document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === b));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === "panel-" + b.dataset.tab));
+  }));
+
+  zonaArrastre($("drop-doc"), $("file-doc"), async (f) => {
+    ponerEstado($("st-doc"), "Leyendo " + f.name + "…");
+    try {
+      $("txt-original").value = await leerDocumento(f);
+      estado.nombreDoc = sinExtension(f.name);
+      estado.docxBuffer = /\.docx$/i.test(f.name) ? await f.arrayBuffer() : null;
+      $("btn-word-anon").hidden = !estado.docxBuffer;
+      estado.excluidos.clear();
+      ponerEstado($("st-doc"), "Leído: " + f.name, "ok");
+      actualizar();
+    } catch (e) {
+      $("txt-original").value = ""; estado.docxBuffer = null; $("btn-word-anon").hidden = true; actualizar();
+      ponerEstado($("st-doc"), "No se pudo leer: " + e.message, "err");
+    }
+  });
+
+  $("txt-original").addEventListener("input", actualizarPronto);
+  $("txt-terminos").addEventListener("input", actualizarPronto);
+  $("tipos").addEventListener("change", actualizar);
+  $("lista-detectados").addEventListener("change", (e) => {
+    const k = e.target.dataset.clave; if (k === undefined) return;
+    e.target.checked ? estado.excluidos.delete(k) : estado.excluidos.add(k);
+    actualizar();
+  });
+
+  $("btn-cargar-tabla-anon").onclick = () => $("file-tabla-anon").click();
+  $("file-tabla-anon").addEventListener("change", async () => {
+    const f = $("file-tabla-anon").files[0]; if (!f) return;
+    try {
+      estado.tablaPrevia = await leerTabla(f);
+      ponerEstado($("st-tabla-anon"), `Tabla cargada (${Object.keys(estado.tablaPrevia).length} datos). Se reutilizarán sus marcadores.`, "ok");
+      actualizar();
+    } catch (e) { ponerEstado($("st-tabla-anon"), e.message, "err"); }
+  });
+
+  $("btn-copiar-anon").onclick = () => estado.resultado && copiar(estado.resultado.texto, $("st-anon"));
+  $("btn-descargar-anon").onclick = () => estado.resultado && descargar(estado.nombreDoc + ".anonimizado.txt", estado.resultado.texto);
+  $("btn-word-anon").onclick = async () => {
+    if (!estado.resultado || !estado.docxBuffer) return;
+    ponerEstado($("st-anon"), "Generando Word…");
+    try {
+      const { blob, nuevas } = await wordAnonimizado();
+      descargar(estado.nombreDoc + ".anonimizado.docx", blob);
+      if (nuevas.length) ponerEstado($("st-anon"), `Word descargado. Se ocultaron ${nuevas.length} datos más que en el texto: guarda (o vuelve a guardar) la tabla.`, "warn");
+      else ponerEstado($("st-anon"), "Word anonimizado descargado ✔", "ok");
+    } catch (e) { ponerEstado($("st-anon"), "No se pudo generar el Word: " + e.message, "err"); }
+  };
+  $("btn-guardar-tabla").onclick = () => {
+    if (!estado.resultado) return;
+    const json = JSON.stringify({
+      formato: "anonimizador-equivalencias", version: 1, documento: estado.nombreDoc,
+      creado: new Date().toISOString(), equivalencias: estado.resultado.tabla,
+    }, null, 2);
+    descargar(estado.nombreDoc + ".equivalencias.json", json, "application/json");
+    ponerEstado($("st-anon"), "Tabla guardada. Consérvala en tu equipo.", "ok");
+  };
+
+  // Desanonimizar
+  const refrescarReal = () => {
+    const t = $("txt-marcado").value;
+    const listo = !!(estado.tablaDesanon && t.trim());
+    $("btn-copiar-real").disabled = $("btn-descargar-real").disabled = !listo;
+    if (!listo) { $("preview-real").innerHTML = ""; estado.textoReal = ""; ponerEstado($("st-real"), estado.tablaDesanon ? "" : "Falta cargar la tabla."); return; }
+    const r = desanonimizar(t, estado.tablaDesanon);
+    estado.textoReal = r.texto;
+    $("preview-real").innerHTML = r.html;
+    if (r.faltan.length) ponerEstado($("st-real"), `${r.usados} restaurados. No están en la tabla: ${r.faltan.join(", ")}`, "warn");
+    else ponerEstado($("st-real"), `${r.usados} marcadores restaurados ✔`, "ok");
+  };
+  zonaArrastre($("drop-tabla"), $("file-tabla"), async (f) => {
+    try {
+      estado.tablaDesanon = await leerTabla(f);
+      ponerEstado($("st-tabla"), `Tabla cargada: ${f.name} (${Object.keys(estado.tablaDesanon).length} datos)`, "ok");
+      refrescarReal();
+    } catch (e) { ponerEstado($("st-tabla"), "No se pudo leer: " + e.message, "err"); }
+  });
+  $("txt-marcado").addEventListener("input", refrescarReal);
+  zonaArrastre($("drop-word-marcado"), $("file-word-marcado"), async (f) => {
+    const st = $("st-word-real");
+    if (!estado.tablaDesanon) return ponerEstado(st, "Primero carga la tabla de equivalencias (paso 1).", "err");
+    if (!/\.docx$/i.test(f.name)) return ponerEstado(st, "Solo se admiten documentos Word (.docx).", "err");
+    ponerEstado(st, "Restaurando " + f.name + "…");
+    try {
+      const r = await wordRestaurado(await f.arrayBuffer(), estado.tablaDesanon);
+      const base = sinExtension(f.name).replace(/\.anonimizado$/, "");
+      descargar(base + ".restaurado.docx", r.blob);
+      if (r.faltan.length) ponerEstado(st, `${r.usados} restaurados. No están en la tabla: ${r.faltan.join(", ")}`, "warn");
+      else ponerEstado(st, `Word restaurado y descargado: ${r.usados} marcadores ✔`, "ok");
+    } catch (e) { ponerEstado(st, "No se pudo leer: " + e.message, "err"); }
+  });
+  $("btn-copiar-real").onclick = () => copiar(estado.textoReal, $("st-real"));
+  $("btn-descargar-real").onclick = () => descargar(estado.nombreDoc + ".restaurado.txt", estado.textoReal);
+  refrescarReal();
+}
+
+iniciar();
+</script>
+</body>
+</html>
