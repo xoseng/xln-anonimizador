@@ -1,46 +1,77 @@
-ANONIMIZADOR LOCAL - INSTRUCCIONES DE USO
+ANONIMIZADOR LOCAL — INSTRUCCIONES DE USO
 ==========================================
 
+Versión 2.0.0
+
 Este programa funciona entero en tu ordenador. No necesita internet y tiene
-bloqueado el acceso a la red: los documentos NUNCA salen de tu equipo.
-(Puedes comprobarlo: funciona igual con el wifi desconectado.)
+bloqueado el acceso a la red. Los documentos se procesan en el navegador y no
+se envían a ningún servidor.
 
 No muevas ni borres la carpeta "lib": el programa la necesita.
 
-
-ANTES DE ENVIAR UN DOCUMENTO A LA IA (Anonimizar)
+ANTES DE ENVIAR UN DOCUMENTO A LA IA (ANONIMIZAR)
 -------------------------------------------------
-1. Haz doble clic en "Anonimizador.html". Se abre en Chrome.
-2. Arrastra tu Word o PDF al recuadro (o pega el texto).
+1. Haz doble clic en "Anonimizador.html". Se abre en Chrome o Edge.
+2. Arrastra un Word, PDF o texto al recuadro (o pega el texto).
 3. Marca qué quieres ocultar: nombres, DNI, teléfonos, direcciones...
-   Si algo concreto no se detecta, escríbelo en "Términos propios".
-4. Revisa la lista de "lo detectado" y el resultado (lo oculto sale en amarillo).
-   Desmarca lo que no quieras ocultar.
-5. Si es un Word y quieres mantener el formato, pulsa
-   "Descargar Word anonimizado (con formato)" y envía ese Word a la IA.
-   Si no, pulsa "Copiar texto anonimizado" y pégalo en la IA.
-6. Pulsa "Guardar tabla de equivalencias" y guarda ese fichero en tu equipo
-   (hazlo DESPUÉS de descargar el Word).
-   ¡IMPORTANTE! Esa tabla tiene los datos reales: no la envíes nunca a nadie.
+   Si algo concreto no se detecta, añádelo en "Términos propios".
+4. Revisa la lista de detecciones y el resultado. Desmarca lo que no quieras
+   ocultar.
 
-Si tienes varios documentos del mismo caso, en el segundo pulsa
-"Continuar un caso: cargar tabla anterior" para que la misma persona
-tenga siempre el mismo marcador (por ejemplo [PERSONA_1]).
+SI EL DOCUMENTO ES PDF
+---------------------
+1. Navega por todas las páginas con los botones de página.
+2. Comprueba los resaltados amarillos: indican las zonas detectadas.
+3. Si falta una firma, cara, matrícula o dato dentro de una imagen, activa
+   "Ocultación manual" y arrastra un rectángulo sobre la zona.
+4. Puedes deshacer la última zona manual de la página actual.
+5. Elige la resolución (108, 144 o 180 ppp) y pulsa
+   "Descargar PDF anonimizado (con formato)".
+6. Guarda también la tabla de equivalencias.
 
+El PDF de salida se crea desde cero, conserva el número de páginas y mantiene
+una capa de texto invisible para que una IA pueda extraer el texto y los
+marcadores. El PDF original no se modifica.
 
-CUANDO LA IA TE DEVUELVA EL INFORME (Desanonimizar)
----------------------------------------------------
-1. Abre "Anonimizador.html" y ve a la pestaña "2. Desanonimizar".
-2. Arrastra la tabla de equivalencias que guardaste.
-3. Pega la respuesta de la IA y pulsa "Copiar texto": ya tiene los datos reales.
-   Si la IA te devolvió un Word, arrástralo al recuadro de debajo: se
-   descargará el Word con los datos reales y el mismo formato.
+IMPORTANTE SOBRE PDF ESCANEADOS
+-------------------------------
+Esta versión no incorpora OCR. Un PDF escaneado se puede cargar y revisar,
+pero el texto de las imágenes no se detecta automáticamente. Para ocultar
+información, utiliza la ocultación manual y revisa todas las páginas.
 
+SI EL DOCUMENTO ES WORD
+-----------------------
+Pulsa "Descargar Word anonimizado (con formato)" para obtener otro Word con
+sus formatos, tablas, cabeceras y pies procesados.
 
-LIMITACIONES
-------------
-- El formato solo se mantiene con Word. De un PDF solo se saca el texto:
-  mejor trabaja con el Word original y pásalo a PDF al final.
-- Los PDF escaneados (fotos de papel) no se pueden leer: usa el Word original.
-- Los nombres de empresas no se detectan solos: añádelos en "Términos propios".
-- Ningún detector es perfecto: revisa siempre el resultado antes de enviarlo.
+SI ES TEXTO
+-----------
+Puedes copiar el texto anonimizado o descargarlo como .txt.
+
+CONTINUAR UN CASO
+-----------------
+En el siguiente documento del mismo asunto, pulsa "Continuar un caso: cargar
+tabla anterior". Así la misma persona conserva el mismo marcador.
+
+CUANDO LA IA TE DEVUELVA EL INFORME (DESANONIMIZAR)
+--------------------------------------------------
+1. Ve a "2. Desanonimizar".
+2. Carga la tabla de equivalencias.
+3. Pega la respuesta de la IA y pulsa "Copiar texto", o arrastra el Word
+   con marcadores para descargarlo restaurado con el mismo formato.
+
+El PDF no se reconstruye al desanonimizar: consulta el informe restaurado
+junto al PDF original, que mantiene la paginación y las referencias.
+
+SEGURIDAD Y REVISIÓN
+--------------------
+- La tabla de equivalencias contiene datos reales: no la envíes a la IA ni
+  la publiques en GitHub.
+- La detección automática no es infalible. Revisa todas las páginas antes
+  de enviar el documento.
+- La salida PDF es rasterizada: las firmas digitales y los elementos
+  interactivos del original no se conservan.
+- El texto de la capa invisible utiliza la codificación Windows-1252. Si el
+  PDF contiene caracteres fuera de ella, el programa detendrá la generación.
+- Mientras exista la tabla de equivalencias, los datos siguen siendo
+  personales y deben custodiarse como tales.

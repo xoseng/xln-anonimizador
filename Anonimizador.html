@@ -78,6 +78,11 @@ code{font-family:Consolas,monospace;font-size:13px}
   max-height:420px;overflow:auto;background:var(--bg);font:14px/1.6 Consolas,"Cascadia Mono",monospace}
 .preview mark{background:var(--mark);color:var(--mark-text);border:1px solid var(--mark-line);border-radius:4px;padding:0 2px}
 .aviso{border-left:4px solid var(--warn);padding:8px 12px;background:var(--bg);font-size:14px;margin-top:12px}
+.pdf-workspace{display:none;margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.pdf-workspace.on{display:block}.pdf-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.pdf-canvas-wrap{max-height:680px;overflow:auto;text-align:center;background:#777;padding:8px;border-radius:6px}
+#pdf-preview-canvas{max-width:100%;height:auto;background:white;box-shadow:0 1px 8px #0005;touch-action:none}
+.pdf-small{font-size:13px;color:var(--muted)}
 .empty{color:var(--muted);font-size:14px;padding:8px 0}
 </style>
 </head>
@@ -85,6 +90,7 @@ code{font-family:Consolas,monospace;font-size:13px}
 
 <header>
   <h1>Anonimizador local</h1>
+  <span class="badge" title="Versión de la aplicación">v2.0.0</span>
   <span class="badge" title="Esta página tiene bloqueado el acceso a internet">🔒 Sin conexión: nada sale de este equipo</span>
   <nav class="tabs">
     <button class="tab on" data-tab="anon">1. Anonimizar</button>
@@ -103,6 +109,21 @@ code{font-family:Consolas,monospace;font-size:13px}
       <input type="file" id="file-doc" accept=".docx,.pdf,.txt,.md" hidden></div>
     <p class="status" id="st-doc"></p>
     <textarea id="txt-original" placeholder="…o pega aquí el texto"></textarea>
+    <div class="pdf-workspace" id="pdf-workspace">
+      <div class="pdf-toolbar">
+        <button class="btn sec" id="pdf-prev" type="button">← Página anterior</button>
+        <span class="status" id="pdf-page-label">Página 1</span>
+        <button class="btn sec" id="pdf-next" type="button">Página siguiente →</button>
+        <button class="btn sec" id="pdf-manual-toggle" type="button">Activar ocultación manual</button>
+        <button class="btn sec" id="pdf-manual-undo" type="button">Deshacer zona manual</button>
+        <label class="pdf-small">Resolución de salida
+          <select id="pdf-resolution"><option value="1.5">150 %</option><option value="2" selected>200 %</option><option value="2.5">250 %</option></select>
+        </label>
+      </div>
+      <p class="pdf-small" id="pdf-help">Los datos detectados se marcan en amarillo. Activa la ocultación manual para arrastrar un rectángulo sobre firmas, caras, matrículas u otros datos en imágenes.</p>
+      <div class="pdf-canvas-wrap"><canvas id="pdf-preview-canvas"></canvas></div>
+      <p class="status" id="pdf-page-status"></p>
+    </div>
   </div>
 
   <div class="card">
@@ -133,6 +154,7 @@ code{font-family:Consolas,monospace;font-size:13px}
       <button class="btn" id="btn-copiar-anon" disabled>Copiar texto anonimizado</button>
       <button class="btn sec" id="btn-descargar-anon" disabled>Descargar .txt</button>
       <button class="btn sec" id="btn-word-anon" hidden>Descargar Word anonimizado (con formato)</button>
+      <button class="btn sec" id="btn-pdf-anon" hidden>Descargar PDF anonimizado (con formato)</button>
       <button class="btn sec" id="btn-guardar-tabla" disabled>Guardar tabla de equivalencias</button>
       <span class="status" id="st-anon"></span>
     </div>
@@ -258,6 +280,8 @@ const estado = {
   excluidos: new Set(),   // claves de valores que el usuario ha desmarcado
   resultado: null,        // { texto, tabla, trozos }
   tablaDesanon: null,
+  pdfDoc: null, pdfPages: [], pdfPageIndex: 0, pdfOriginalText: "",
+  pdfManualMode: false, pdfManualCount: 0, pdfPointerStart: null, pdfNoText: false,
 };
 
 /* ---------- Utilidades ---------- */
@@ -289,22 +313,7 @@ async function leerDocumento(fichero) {
     const r = await mammoth.extractRawText({ arrayBuffer: datos });
     return r.value.replace(/\n{3,}/g, "\n\n").trim();
   }
-  if (ext === "pdf") {
-    const pdf = await pdfjsLib.getDocument({
-      data: new Uint8Array(datos), isEvalSupported: false, useSystemFonts: true,
-      disableFontFace: true, useWorkerFetch: false,
-    }).promise;
-    const paginas = [];
-    for (let p = 1; p <= pdf.numPages; p++) {
-      const contenido = await (await pdf.getPage(p)).getTextContent();
-      let t = "";
-      for (const it of contenido.items) { t += it.str ?? ""; if (it.hasEOL) t += "\n"; }
-      paginas.push(t.trim());
-    }
-    const texto = paginas.join("\n\n").trim();
-    if (!texto) throw new Error("El PDF no contiene texto (¿es un escaneo o una foto?).");
-    return texto;
-  }
+  if (ext === "pdf") throw new Error("La lectura PDF debe realizarse desde el flujo de PDF con formato.");
   throw new Error("Formato no admitido. Usa .docx, .pdf o .txt");
 }
 
@@ -430,7 +439,278 @@ function anonimizar(texto) {
   // Conservar en la tabla los datos de la tabla previa aunque no aparezcan en este documento
   for (const [m, v] of Object.entries(estado.tablaPrevia)) if (!(m in tablaFinal)) tablaFinal[m] = v;
 
-  return { texto: salida, html, tabla: tablaFinal, detectados, ctx, opciones };
+  return { texto: salida, html, tabla: tablaFinal, detectados, ctx, opciones, coincidencias: coinc };
+}
+
+/* ---------- PDF con formato: rasterizado + capa de texto invisible ----------
+   El PDF de salida se construye desde cero. Nunca se copia el contenido original:
+   las páginas se convierten en imágenes y el texto se vuelve a escribir como capa
+   invisible, sustituyendo los rangos anonimizados. Así no quedan objetos originales,
+   formularios, adjuntos, anotaciones ni metadatos del PDF de entrada. */
+async function leerPdfEstructurado(fichero) {
+  const datos = await fichero.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({
+    data: new Uint8Array(datos), isEvalSupported: false, useSystemFonts: true,
+    disableFontFace: true, useWorkerFetch: false, disableAutoFetch: true,
+  }).promise;
+  const paginas = [];
+  let textoCompleto = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    ponerEstado($("st-doc"), `Leyendo texto y posiciones: página ${n} de ${pdf.numPages}…`);
+    const page = await pdf.getPage(n);
+    const viewport = page.getViewport({ scale: 1 });
+    const contenido = await page.getTextContent({ includeMarkedContent: false });
+    const charMap = [];
+    const items = [];
+    let texto = "", previo = null;
+    for (const item of contenido.items) {
+      if (typeof item.str !== "string" || !item.str.length || !item.transform) continue;
+      const m = pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const uxLen = Math.hypot(m[0], m[1]) || 1;
+      const uyLen = Math.hypot(m[2], m[3]) || Math.max(1, item.height || 8);
+      const ux = [m[0] / uxLen, m[1] / uxLen];
+      const uy = [m[2] / uyLen, m[3] / uyLen];
+      const ancho = Math.abs(item.width || uxLen * item.str.length);
+      const charW = ancho / item.str.length;
+      const alto = Math.max(2, uyLen);
+      const x0 = m[4], y0 = m[5];
+      if (previo) {
+        const gap = x0 - previo.finX;
+        const mismaLinea = Math.abs(y0 - previo.y) < Math.max(2.5, alto * 0.35);
+        const umbral = Math.max(1.2, previo.charW * 0.25);
+        if (!mismaLinea) { texto += "\n"; charMap.push(null); }
+        else if (gap > umbral) { texto += " "; charMap.push(null); }
+      }
+      const localStart = texto.length;
+      texto += item.str;
+      const itemIndex = items.length;
+      for (let i = 0; i < item.str.length; i++) {
+        const ax = x0 + ux[0] * charW * i;
+        const ay = y0 + ux[1] * charW * i;
+        const corners = [
+          [ax, ay], [ax + ux[0] * charW, ay + ux[1] * charW],
+          [ax + ux[0] * charW + uy[0] * alto, ay + ux[1] * charW + uy[1] * alto],
+          [ax + uy[0] * alto, ay + uy[1] * alto],
+        ];
+        const xs = corners.map(c => c[0]), ys = corners.map(c => c[1]);
+        charMap.push({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(1, Math.max(...xs)-Math.min(...xs)), h: Math.max(2, Math.max(...ys)-Math.min(...ys)), itemIndex, charIndex: i });
+      }
+      items.push({ str: item.str, transform: item.transform, viewportTransform: m, width: item.width || ancho, height: alto, localStart });
+      previo = { finX: x0 + ux[0] * ancho, y: y0 + ux[1] * ancho, charW };
+      if (item.hasEOL) { texto += "\n"; charMap.push(null); previo = null; }
+    }
+    texto = texto.replace(/[ \t]+$/g, "");
+    if (n > 1) textoCompleto += "\n\n";
+    const inicio = textoCompleto.length;
+    textoCompleto += texto;
+    paginas.push({ page, viewport, width: viewport.width, height: viewport.height, text: texto, charMap, items, start: inicio, end: inicio + texto.length, autoRects: [], manualZones: [] });
+  }
+  estado.pdfNoText = !textoCompleto.trim();
+  estado.pdfDoc = pdf;
+  estado.pdfPages = paginas;
+  estado.pdfPageIndex = 0;
+  estado.pdfOriginalText = textoCompleto;
+  estado.pdfManualMode = false;
+  estado.pdfManualCount = 0;
+  $("pdf-workspace").classList.add("on");
+  $("pdf-manual-toggle").textContent = "Activar ocultación manual";
+  return textoCompleto;
+}
+
+function rectangulosDeCoincidencias(coincidencias) {
+  estado.pdfPages.forEach(p => p.autoRects = []);
+  for (const c of coincidencias) {
+    for (const p of estado.pdfPages) {
+      const a = Math.max(c.inicio, p.start), b = Math.min(c.fin, p.end);
+      if (a >= b) continue;
+      const chars = [];
+      for (let pos = a; pos < b; pos++) {
+        const item = p.charMap[pos - p.start];
+        if (item) chars.push(item);
+      }
+      if (!chars.length) continue;
+      chars.sort((x,y) => x.y-y.y || x.x-y.x);
+      const lineas = [];
+      for (const ch of chars) {
+        let linea = lineas.find(l => Math.abs(l.cy - (ch.y + ch.h/2)) < Math.max(2.5, ch.h*0.4));
+        if (!linea) { linea = { cy: ch.y + ch.h/2, chars: [] }; lineas.push(linea); }
+        linea.chars.push(ch);
+      }
+      lineas.forEach((l, i) => {
+        const xs = l.chars.map(x=>x.x), ys=l.chars.map(x=>x.y), xe=l.chars.map(x=>x.x+x.w), ye=l.chars.map(x=>x.y+x.h);
+        p.autoRects.push({ x: Math.max(0,Math.min(...xs)-1.2), y: Math.max(0,Math.min(...ys)-1), w: Math.min(p.width,Math.max(...xe)+1.2)-Math.max(0,Math.min(...xs)-1.2), h: Math.max(...ye)-Math.min(...ys)+2, marker: i===0 ? c.marca : "", key:c.clave, start:c.inicio, end:c.fin });
+      });
+    }
+  }
+}
+
+async function pintarPaginaPdf() {
+  if (!estado.pdfPages.length) return;
+  const p = estado.pdfPages[estado.pdfPageIndex];
+  const scale = Math.min(1.35, 980 / p.width);
+  const viewport = p.page.getViewport({ scale });
+  const canvas = $("pdf-preview-canvas"), ctx = canvas.getContext("2d");
+  canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+  await p.page.render({ canvasContext: ctx, viewport }).promise;
+  const sx = viewport.width / p.width, sy = viewport.height / p.height;
+  const draw = (r, color, label) => {
+    ctx.fillStyle = color; ctx.fillRect(r.x*sx, r.y*sy, r.w*sx, r.h*sy);
+    if (label) { ctx.fillStyle = "#111"; ctx.font = `${Math.max(7,Math.min(11, r.h*sy*0.65))}px Arial`; ctx.fillText(label, r.x*sx+2, r.y*sy+r.h*sy-2, Math.max(20,r.w*sx-3)); }
+  };
+  p.autoRects.forEach(r => draw(r, "rgba(255,190,0,.78)", r.marker));
+  p.manualZones.forEach(r => draw(r, "rgba(220,50,50,.88)", r.marker));
+  $("pdf-page-label").textContent = `Página ${estado.pdfPageIndex+1} de ${estado.pdfPages.length}`;
+  $("pdf-prev").disabled = estado.pdfPageIndex === 0;
+  $("pdf-next").disabled = estado.pdfPageIndex === estado.pdfPages.length-1;
+  $("pdf-page-status").textContent = p.items.length
+    ? `${p.autoRects.length} zona(s) detectada(s) en esta página · ${p.manualZones.length} zona(s) manual(es). Revisa también lo que no haya detectado el programa.`
+    : `Esta página no tiene texto seleccionable. Revisa la imagen y utiliza la ocultación manual si contiene datos personales. (${p.manualZones.length} zona(s) manual(es)).`;
+}
+
+function actualizarVistaPdf() {
+  const disponible = !!estado.pdfDoc && $("txt-original").value === estado.pdfOriginalText;
+  $("btn-pdf-anon").hidden = !disponible;
+  if (!disponible) return;
+  const seleccionadas = (estado.resultado?.coincidencias || []).filter(c => !estado.excluidos.has(c.clave));
+  rectangulosDeCoincidencias(seleccionadas);
+  estado.pdfPages.forEach((p, i) => p.manualZones.forEach(z => {
+    estado.resultado.tabla[z.marker] = `Zona ocultada manualmente en la página ${i+1}`;
+  }));
+  pintarPaginaPdf().catch(e => ponerEstado($("pdf-page-status"), "No se pudo mostrar la página: " + e.message, "err"));
+}
+
+function cp1252Hex(texto) {
+  const especiales = { "€":0x80,"‚":0x82,"ƒ":0x83,"„":0x84,"…":0x85,"†":0x86,"‡":0x87,"ˆ":0x88,"‰":0x89,"Š":0x8a,"‹":0x8b,"Œ":0x8c,"Ž":0x8e,"‘":0x91,"’":0x92,"“":0x93,"”":0x94,"•":0x95,"–":0x96,"—":0x97,"˜":0x98,"™":0x99,"š":0x9a,"›":0x9b,"œ":0x9c,"ž":0x9e,"Ÿ":0x9f };
+  let out = "";
+  for (const ch of texto) {
+    let n = ch.codePointAt(0);
+    if (n > 255) {
+      if (especiales[ch] === undefined) throw new Error(`El PDF contiene el carácter «${ch}», que no está disponible en la codificación de texto de esta versión. No se ha generado el archivo para evitar perder información.`);
+      n = especiales[ch];
+    }
+    out += n.toString(16).padStart(2,"0");
+  }
+  return out.toUpperCase();
+}
+function asciiBytes(s) { return new TextEncoder().encode(s); }
+function concatBytes(parts) {
+  const total = parts.reduce((n,p)=>n+p.length,0), out = new Uint8Array(total);
+  let pos=0; for (const part of parts) { out.set(part,pos); pos+=part.length; }
+  return out;
+}
+function streamObject(dict, bytes) {
+  return concatBytes([asciiBytes(`<< ${dict} /Length ${bytes.length} >>\nstream\n`), bytes, asciiBytes("\nendstream")]);
+}
+function crearPdfDesdeObjetos(paginas) {
+  const n=paginas.length, fontId=3, infoId=4+n*3, objetos=[];
+  objetos[1]=asciiBytes("<< /Type /Catalog /Pages 2 0 R >>");
+  const kids=paginas.map((_,i)=>`${4+i*3} 0 R`).join(" ");
+  objetos[2]=asciiBytes(`<< /Type /Pages /Kids [${kids}] /Count ${n} >>`);
+  objetos[3]=asciiBytes("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  paginas.forEach((p,i)=>{
+    const pageId=4+i*3, contentId=pageId+1, imageId=pageId+2;
+    const w=p.width.toFixed(3), h=p.height.toFixed(3);
+    objetos[pageId]=asciiBytes(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /ProcSet [/PDF /Text /ImageC] /Font << /F1 3 0 R >> /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    const imageDraw=`q ${w} 0 0 ${h} 0 0 cm /Im0 Do Q\n`;
+    objetos[contentId]=streamObject("",concatBytes([asciiBytes(imageDraw),p.textBytes]));
+    objetos[imageId]=streamObject(`/Type /XObject /Subtype /Image /Width ${p.pixelWidth} /Height ${p.pixelHeight} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,p.jpeg);
+  });
+  objetos[infoId]=asciiBytes("<< /Title () /Author () /Subject () /Keywords () /Creator () /Producer () >>");
+  const partes=[asciiBytes("%PDF-1.7\n%\xE2\xE3\xCF\xD3\n")], offsets=[0]; let total=partes[0].length;
+  for(let id=1;id<=infoId;id++){
+    offsets[id]=total;
+    const obj=concatBytes([asciiBytes(`${id} 0 obj\n`),objetos[id],asciiBytes("\nendobj\n")]);
+    partes.push(obj); total+=obj.length;
+  }
+  const xref=total;
+  let tabla=`xref\n0 ${infoId+1}\n0000000000 65535 f \n`;
+  for(let id=1;id<=infoId;id++) tabla+=`${String(offsets[id]).padStart(10,"0")} 00000 n \n`;
+  tabla+=`trailer\n<< /Size ${infoId+1} /Root 1 0 R /Info ${infoId} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  partes.push(asciiBytes(tabla));
+  return new Blob([concatBytes(partes)],{type:"application/pdf"});
+}
+
+function obtenerReemplazosPdf(pagina, coincidencias) {
+  const porItem = new Map();
+  for (const c of coincidencias) {
+    const a=Math.max(c.inicio,pagina.start), b=Math.min(c.fin,pagina.end);
+    if(a>=b) continue;
+    let primero=true;
+    for(let pos=a;pos<b;pos++){
+      const m=pagina.charMap[pos-pagina.start]; if(!m) continue;
+      let r=porItem.get(m.itemIndex); if(!r){r={skip:new Set(),insert:new Map()};porItem.set(m.itemIndex,r);}
+      if(primero){r.insert.set(m.charIndex,c.marca);primero=false;}
+      r.skip.add(m.charIndex);
+    }
+  }
+  return porItem;
+}
+function textoInvisiblePdf(pagina, coincidencias, pageHeight) {
+  const cambios=obtenerReemplazosPdf(pagina,coincidencias);
+  const zonasSinTexto=[];
+  // Las zonas manuales también eliminan del texto invisible cualquier carácter
+  // situado debajo del rectángulo. Cubrir solo la imagen no sería una redacción real.
+  pagina.manualZones.forEach(z=>{
+    let primero=null;
+    pagina.charMap.forEach(m=>{
+      if(!m) return;
+      const solapa=m.x < z.x+z.w && m.x+m.w > z.x && m.y < z.y+z.h && m.y+m.h > z.y;
+      if(!solapa) return;
+      let r=cambios.get(m.itemIndex);
+      if(!r){r={skip:new Set(),insert:new Map()};cambios.set(m.itemIndex,r);}
+      if(!r.skip.has(m.charIndex) && !primero) primero={itemIndex:m.itemIndex,charIndex:m.charIndex};
+      r.skip.add(m.charIndex);
+    });
+    if(primero){
+      const r=cambios.get(primero.itemIndex);
+      r.insert.set(primero.charIndex,z.marker);
+    } else zonasSinTexto.push(z);
+  });
+  const ops=[];
+  pagina.items.forEach((it,index)=>{
+    const r=cambios.get(index); let out="";
+    for(let i=0;i<it.str.length;i++){
+      if(r?.insert.has(i)) out+=r.insert.get(i);
+      if(!r?.skip.has(i)) out+=it.str[i];
+    }
+    if(!out) return;
+    const m=pdfjsLib.Util.transform(pagina.viewport.transform,it.transform);
+    const a=m[0], b=-m[1], c=-m[2], d=-m[3], e=m[4], f=pageHeight-m[5];
+    const hex=cp1252Hex(out);
+    ops.push(`BT /F1 1 Tf 3 Tr ${a.toFixed(4)} ${b.toFixed(4)} ${c.toFixed(4)} ${d.toFixed(4)} ${e.toFixed(4)} ${f.toFixed(4)} Tm <${hex}> Tj ET\n`);
+  });
+  zonasSinTexto.forEach(z=>{
+    const x=z.x+2, y=pageHeight-(z.y+z.h-2);
+    ops.push(`BT /F1 7 Tf 3 Tr 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm <${cp1252Hex(z.marker)}> Tj ET\n`);
+  });
+  return asciiBytes(ops.join(""));
+}
+
+async function generarPdfAnonimizado() {
+  if(!estado.pdfDoc || $("txt-original").value!==estado.pdfOriginalText) throw new Error("El texto del PDF ha cambiado; vuelve a cargar el PDF original para mantener el mapeo de posiciones.");
+  if(estado.pdfNoText && !estado.pdfPages.some(p=>p.manualZones.length)) throw new Error("Este PDF no contiene texto seleccionable. Antes de descargarlo, oculta manualmente al menos una zona que contenga información personal.");
+  const r=estado.resultado || { coincidencias: [] }, canvas=document.createElement("canvas"), ctx=canvas.getContext("2d",{alpha:false});
+  const salida=[]; const escala=Number($("pdf-resolution").value)||2;
+  for(let i=0;i<estado.pdfPages.length;i++){
+    const p=estado.pdfPages[i], viewport=p.page.getViewport({scale:escala});
+    canvas.width=Math.ceil(viewport.width); canvas.height=Math.ceil(viewport.height);
+    ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+    await p.page.render({canvasContext:ctx,viewport}).promise;
+    const sx=viewport.width/p.width, sy=viewport.height/p.height;
+    const pintar=(z)=>{
+      const x=z.x*sx,y=z.y*sy,w=z.w*sx,h=z.h*sy;
+      ctx.fillStyle="#fff";ctx.fillRect(x,y,w,h);
+      if(z.marker){ctx.fillStyle="#111";ctx.font=`${Math.max(6,Math.min(10,h*.62))}px Arial`;ctx.fillText(z.marker,x+2,y+h*.78,Math.max(10,w-3));}
+    };
+    p.autoRects.forEach(pintar);p.manualZones.forEach(pintar);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",0.88));
+    if(!blob) throw new Error(`No se pudo rasterizar la página ${i+1}.`);
+    salida.push({width:p.width,height:p.height,pixelWidth:canvas.width,pixelHeight:canvas.height,jpeg:new Uint8Array(await blob.arrayBuffer()),textBytes:textoInvisiblePdf(p,(r.coincidencias || []).filter(c => !estado.excluidos.has(c.clave)),p.height)});
+    canvas.width=1;canvas.height=1;
+    ponerEstado($("st-anon"),`Generando PDF: página ${i+1} de ${estado.pdfPages.length}…`);
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  return crearPdfDesdeObjetos(salida);
 }
 
 /* ---------- Word (.docx) conservando el formato ----------
@@ -603,12 +883,22 @@ function actualizar() {
   const hay = texto.trim().length > 0;
   ["btn-copiar-anon", "btn-descargar-anon", "btn-guardar-tabla"].forEach((id) => ($(id).disabled = !hay));
   if (!hay) {
-    $("preview").innerHTML = ""; $("lista-detectados").innerHTML = '<p class="empty">Aún no hay texto.</p>';
-    estado.resultado = null; ponerEstado($("st-anon"), ""); return;
+    $("preview").innerHTML = ""; $("lista-detectados").innerHTML = '<p class="empty">Aún no hay texto seleccionable.</p>';
+    estado.resultado = estado.pdfDoc ? { texto: "", tabla: { ...estado.tablaPrevia }, coincidencias: [] } : null;
+    const hayManual = estado.pdfPages.some(p => p.manualZones.length);
+    estado.pdfPages.forEach((p, i) => p.manualZones.forEach(z => {
+      estado.resultado.tabla[z.marker] = `Zona ocultada manualmente en la página ${i+1}`;
+    }));
+    $("btn-pdf-anon").hidden = !estado.pdfDoc;
+    $("btn-guardar-tabla").disabled = !hayManual;
+    if (estado.pdfDoc) actualizarVistaPdf();
+    ponerEstado($("st-anon"), estado.pdfNoText ? "PDF escaneado: no hay texto que detectar. Puedes cubrir zonas manualmente." : "");
+    return;
   }
   const r = anonimizar(texto);
   estado.resultado = r;
   $("preview").innerHTML = r.html;
+  actualizarVistaPdf();
   pintarDetectados(r.detectados);
   const n = Object.keys(r.tabla).length;
   ponerEstado($("st-anon"), `${n} dato${n === 1 ? "" : "s"} oculto${n === 1 ? "" : "s"}`, "ok");
@@ -642,12 +932,15 @@ function iniciar() {
   zonaArrastre($("drop-doc"), $("file-doc"), async (f) => {
     ponerEstado($("st-doc"), "Leyendo " + f.name + "…");
     try {
-      $("txt-original").value = await leerDocumento(f);
+      estado.pdfDoc = null; estado.pdfPages = []; estado.pdfOriginalText = ""; estado.pdfNoText = false;
+      $("pdf-workspace").classList.remove("on"); $("btn-pdf-anon").hidden = true;
+      const esPdf = /\.pdf$/i.test(f.name);
+      $("txt-original").value = esPdf ? await leerPdfEstructurado(f) : await leerDocumento(f);
       estado.nombreDoc = sinExtension(f.name);
       estado.docxBuffer = /\.docx$/i.test(f.name) ? await f.arrayBuffer() : null;
       $("btn-word-anon").hidden = !estado.docxBuffer;
       estado.excluidos.clear();
-      ponerEstado($("st-doc"), "Leído: " + f.name, "ok");
+      ponerEstado($("st-doc"), estado.pdfNoText ? `PDF cargado (${estado.pdfPages.length} páginas), sin texto seleccionable. Usa la ocultación manual.` : "Leído: " + f.name, estado.pdfNoText ? "warn" : "ok");
       actualizar();
     } catch (e) {
       $("txt-original").value = ""; estado.docxBuffer = null; $("btn-word-anon").hidden = true; actualizar();
@@ -694,6 +987,50 @@ function iniciar() {
     }, null, 2);
     descargar(estado.nombreDoc + ".equivalencias.json", json, "application/json");
     ponerEstado($("st-anon"), "Tabla guardada. Consérvala en tu equipo.", "ok");
+  };
+
+  $("pdf-prev").onclick = async () => { if(estado.pdfPageIndex>0){estado.pdfPageIndex--;await pintarPaginaPdf();} };
+  $("pdf-next").onclick = async () => { if(estado.pdfPageIndex<estado.pdfPages.length-1){estado.pdfPageIndex++;await pintarPaginaPdf();} };
+  $("pdf-manual-undo").onclick = () => {
+    const p=estado.pdfPages[estado.pdfPageIndex]; if(p?.manualZones.length){const z=p.manualZones.pop();if(estado.resultado)delete estado.resultado.tabla[z.marker];
+      if(estado.pdfNoText) $("btn-guardar-tabla").disabled=!estado.pdfPages.some(x=>x.manualZones.length);
+      pintarPaginaPdf();}
+  };
+  $("pdf-manual-toggle").onclick = () => {
+    estado.pdfManualMode=!estado.pdfManualMode;
+    $("pdf-manual-toggle").textContent=estado.pdfManualMode?"Desactivar ocultación manual":"Activar ocultación manual";
+    $("pdf-help").textContent=estado.pdfManualMode?"Modo manual activo: arrastra un rectángulo sobre el contenido que quieras ocultar. La zona se cubrirá y se añadirá como [OCULTO_n].":"Los datos detectados se marcan en amarillo. Activa la ocultación manual para arrastrar un rectángulo sobre firmas, caras, matrículas u otros datos en imágenes.";
+  };
+  const pdfCanvas=$("pdf-preview-canvas");
+  pdfCanvas.addEventListener("pointerdown",e=>{
+    if(!estado.pdfManualMode||!estado.pdfPages.length)return;
+    const box=pdfCanvas.getBoundingClientRect(),p=estado.pdfPages[estado.pdfPageIndex];
+    estado.pdfPointerStart={x:(e.clientX-box.left)/box.width*p.width,y:(e.clientY-box.top)/box.height*p.height};
+    pdfCanvas.setPointerCapture(e.pointerId);
+  });
+  pdfCanvas.addEventListener("pointerup",e=>{
+    if(!estado.pdfPointerStart||!estado.pdfPages.length)return;
+    const box=pdfCanvas.getBoundingClientRect(),p=estado.pdfPages[estado.pdfPageIndex];
+    const x=(e.clientX-box.left)/box.width*p.width,y=(e.clientY-box.top)/box.height*p.height,s=estado.pdfPointerStart;
+    estado.pdfPointerStart=null;
+    const left=Math.max(0,Math.min(s.x,x)),top=Math.max(0,Math.min(s.y,y));
+    const w=Math.min(p.width-left,Math.abs(x-s.x)),h=Math.min(p.height-top,Math.abs(y-s.y));
+    if(w<5||h<5)return;
+    const marker=`[OCULTO_${++estado.pdfManualCount}]`;
+    p.manualZones.push({x:left,y:top,w,h,marker});
+    if(estado.resultado)estado.resultado.tabla[marker]=`Zona ocultada manualmente en la página ${estado.pdfPageIndex+1}`;
+    $("btn-guardar-tabla").disabled=false;
+    pintarPaginaPdf();
+  });
+  $("btn-pdf-anon").onclick=async()=>{
+    ponerEstado($("st-anon"),"Preparando PDF anonimizado…");
+    $("btn-pdf-anon").disabled=true;
+    try{
+      const blob=await generarPdfAnonimizado();
+      descargar(estado.nombreDoc+".anonimizado.pdf",blob);
+      ponerEstado($("st-anon"),"PDF anonimizado generado. Guarda también la tabla de equivalencias.","ok");
+    }catch(e){ponerEstado($("st-anon"),"No se pudo generar el PDF: "+e.message,"err");}
+    finally{$("btn-pdf-anon").disabled=false;}
   };
 
   // Desanonimizar

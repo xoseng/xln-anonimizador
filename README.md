@@ -1,71 +1,120 @@
 # xln-anonimizador
 
-Herramienta **100 % local** para anonimizar documentos antes de enviarlos a una IA y desanonimizar después la respuesta. Pensada para textos jurídicos en español, en Word y PDF.
+**Versión 2.0.0** — herramienta local para seudonimizar documentos antes de enviarlos a una IA y restaurar después las respuestas. Pensada para documentación jurídica en español.
 
-Se abre con doble clic en Chrome. No necesita instalación, servidor ni conexión a internet.
+Se abre con doble clic en `Anonimizador.html` desde Chrome o Edge. No necesita instalación, servidor ni conexión a internet.
 
-## Privacidad
+## Novedades de la versión 2.0.0
+
+- **PDF con formato:** ahora se puede cargar un PDF y generar otro PDF anonimizado conservando el número de páginas, el tamaño visual de cada página y las fotografías.
+- **Detección sobre el documento:** los datos encontrados se resaltan en su posición dentro de la página. Se puede navegar página a página y seguir usando la lista de detecciones y sus casillas.
+- **Ocultación manual:** permite arrastrar un rectángulo sobre una firma, una cara, una matrícula o cualquier dato que el detector no encuentre, incluso si está dentro de una fotografía.
+- **PDF reconstruido desde cero:** el resultado no reutiliza los objetos internos del PDF original. Cada página se rasteriza y se incorpora una capa de texto invisible con el texto no ocultado y los marcadores.
+- **Metadatos limpios:** el PDF de salida no conserva los metadatos, formularios, adjuntos ni anotaciones del original.
+- **Resolución ajustable:** 108, 144 o 180 ppp (180 ppp por defecto).
+- Se mantienen la anonimización de texto, Word con formato, desanonimización y «Continuar un caso».
+
+## Privacidad y seguridad
 
 - Todo el procesamiento ocurre en el navegador, en el propio equipo.
-- La página declara una Content Security Policy con `connect-src 'none'`, de modo que Chrome **bloquea cualquier conexión de red** desde ella. Está verificado: `fetch` e imágenes externas quedan bloqueados.
-- Las librerías van incluidas en `lib/`; no se carga nada de CDN.
-- La tabla de equivalencias (datos reales ↔ marcadores) solo se guarda donde decida el usuario. El `.gitignore` impide subir por error tablas o documentos de trabajo.
+- La página declara una Content Security Policy con `connect-src 'none'`, que bloquea las conexiones de red desde la aplicación.
+- Las librerías se incluyen en `lib/`; no se carga nada de CDN.
+- El PDF anonimizado se crea desde cero. El texto que se ha ocultado se sustituye en la capa de texto por su marcador y se cubre también en la imagen de la página.
+- Las zonas ocultadas manualmente también se eliminan de la capa de texto invisible cuando contienen texto seleccionable.
+- La tabla de equivalencias contiene datos reales y solo se guarda donde decida el usuario. No debe enviarse a la IA ni publicarse en GitHub.
+
+**Importante:** es una herramienta de seudonimización asistida por patrones, no un sistema de anonimización automática infalible. Revisa todas las páginas del resultado antes de compartirlo. La tabla de equivalencias debe custodiarse como información personal.
 
 ## Funcionamiento
 
-**Anonimizar.** Se carga un `.docx`, un `.pdf` o un `.txt`, o se pega texto. Se eligen los tipos de dato que hay que ocultar y se revisa lo detectado. Cada dato se sustituye por un marcador (`[PERSONA_1]`, `[DNI_1]`…), y el mismo dato recibe siempre el mismo marcador. El resultado puede copiarse como texto o, si el original es Word, **descargarse como Word anonimizado con el formato intacto**: negritas, tablas, cabeceras y pies.
+### Anonimizar texto
 
-**Desanonimizar.** Se carga la tabla de equivalencias y se pega la respuesta de la IA, o se arrastra un Word con marcadores. Los marcadores se sustituyen por los datos reales; en el caso del Word, conservando su formato.
+Se puede pegar texto o cargar `.txt` / `.md`. Se eligen los tipos de dato, se revisa lo detectado y se copia o descarga el texto anonimizado.
 
-**Continuar un caso.** Al cargar la tabla de un documento anterior se reutilizan sus marcadores, de modo que la misma persona es `[PERSONA_1]` en todos los escritos.
+### Anonimizar Word
 
-### Tipos de dato
+Se carga un `.docx` y se descarga otro Word con las sustituciones aplicadas, conservando el formato de los párrafos, tablas, cabeceras y pies que procesa el programa.
 
-| Activos por defecto | Desactivados por defecto |
-|---|---|
-| Emails, IBAN, NIG, DNI/NIE/CIF, teléfonos, nº de colegiado, direcciones, códigos postales, nombres de personas | Nº de procedimiento/autos, matrículas, fechas |
+### Anonimizar PDF
 
-Los nombres se detectan tras un tratamiento («D.», «Dña.», «Sr.», «Doña»…) o antes de «mayor de edad», «con DNI», «vecino de»…, y luego se ocultan en todo el documento. Además hay una lista de **términos propios** que se ocultan siempre, sin distinguir mayúsculas ni tildes.
+1. Carga el PDF en la pestaña «1. Anonimizar».
+2. Revisa la lista de detecciones y las zonas resaltadas en la vista de página.
+3. Desmarca en la tabla cualquier dato que no quieras ocultar.
+4. Navega por todas las páginas con «Página anterior» y «Página siguiente».
+5. Si falta una firma, cara, matrícula u otro dato, activa «Ocultación manual» y arrastra un rectángulo sobre la zona. Se añadirá un marcador `[OCULTO_n]`. Puedes deshacer la última zona manual de la página actual.
+6. Selecciona la resolución de salida. 180 ppp ofrece más detalle, pero genera archivos más grandes.
+7. Pulsa «Descargar PDF anonimizado» y guarda también la tabla de equivalencias.
 
-## Limitaciones
+El PDF resultante tiene una imagen de cada página y una capa de texto invisible para que los marcadores y el texto no ocultado se puedan extraer. El PDF original se conserva en tu equipo: la aplicación no lo modifica.
 
-- **La detección no es infalible.** Funciona con patrones, no con IA. Los nombres sin tratamiento ni contexto, los apellidos sueltos y los nombres de empresas no se detectan solos: hay que añadirlos en «Términos propios». **Hay que revisar siempre el resultado antes de enviarlo.**
-- **El formato solo se conserva en Word (.docx).** Con un PDF se trabaja únicamente con el texto. Editar un PDF por dentro rompe la maquetación, así que lo recomendable es trabajar con el Word original y exportar a PDF al final.
-- **Los PDF escaneados no se pueden leer**, porque no contienen texto, y no hay OCR.
-- **Cabeceras y pies de Word** se anonimizan en el Word descargado, pero no aparecen en la vista previa de texto. Si contienen datos nuevos, la app avisa de que hay que volver a guardar la tabla.
-- **Mayúsculas y minúsculas.** Si un mismo dato aparece como «CARMEN VÁZQUEZ» y como «Carmen Vázquez», comparte marcador y al restaurar se escribe siempre en su forma normal.
-- **El formato que añada la IA** depende de ella. Si devuelve texto plano, el informe restaurado se pega en Word a mano.
-- **Seudonimización, no anonimización.** Mientras exista la tabla de equivalencias, los datos siguen siendo datos personales según el RGPD, y hay que custodiarla como tal.
-- **Probado en Chrome**, en Windows y Linux. Edge, al estar basado en Chromium, debería funcionar igual. Firefox no se ha probado.
+### Desanonimizar y continuar un caso
+
+Se carga la tabla de equivalencias y se pega la respuesta de la IA o se arrastra un Word con marcadores. Los marcadores se sustituyen por los datos reales. Para varios documentos del mismo asunto, carga la tabla anterior en «Continuar un caso» y se reutilizarán los mismos marcadores.
+
+**El PDF no se reconstruye al desanonimizar.** Se consulta el informe restaurado junto al PDF original, que conserva la paginación y las referencias citadas por la IA.
+
+## Limitaciones conocidas
+
+- **La detección no es infalible.** Se basa en expresiones regulares y contexto, no en un modelo de IA. Nombres sin contexto, empresas, firmas, caras, matrículas en imágenes y otros datos no detectados deben añadirse en «Términos propios» o cubrirse manualmente.
+- **PDF escaneados:** no se incorpora OCR en esta versión. Se pueden cargar y ocultar zonas manualmente, pero no se detecta automáticamente el texto de una imagen.
+- **Texto PDF no seleccionable o convertido en trazados:** no puede analizarse automáticamente. Si se ve información personal en la página, cúbrela manualmente.
+- **Texto PDF dividido entre fragmentos:** se reconstruye con las posiciones de los fragmentos y se insertan espacios o saltos de línea aproximados. La maquetación de PDFs complejos puede requerir revisión manual.
+- **Capa de texto PDF:** utiliza Helvetica con codificación Windows-1252 para cubrir el español y signos habituales (€, « », comillas tipográficas y guiones). Si el documento contiene caracteres fuera de esa codificación, la generación se detiene para evitar una pérdida silenciosa de texto.
+- **PDF rasterizado:** el texto deja de ser seleccionable visualmente como texto original; la capa invisible permite extraerlo. La calidad y el tamaño dependen de la resolución elegida.
+- **PDF con firmas digitales:** la reconstrucción elimina las firmas digitales y los elementos interactivos del original. No utilices el PDF anonimizado como documento firmado.
+- **Revisión obligatoria:** el usuario debe comprobar que no queda información visible en ninguna página, incluidas cabeceras, pies, sellos, anotaciones renderizadas, imágenes y páginas que no tengan texto seleccionable.
+- **Word:** las cabeceras y pies se anonimizan en el Word descargado, pero no aparecen en la vista previa de texto.
+- **Mayúsculas y minúsculas:** el mismo dato puede compartir marcador y restaurarse con una forma normalizada.
+- **Seudonimización, no anonimización:** mientras exista la tabla de equivalencias, los datos siguen siendo personales según el RGPD y deben custodiarse como tales.
+
+## Pruebas recomendadas antes de usarlo con documentos reales
+
+Usa primero los ficheros de `ejemplos/` (todos los datos son inventados):
+
+1. `01_demanda.pdf`: nombres, DNI, teléfonos, email, IBAN, NIG, dirección, número de colegiado y procedimiento.
+2. `02_contrato_arrendamiento.pdf`: nombre en mayúsculas/minúsculas, DNI/NIE, teléfonos, dirección, fecha y matrícula.
+3. `03_burofax.pdf`: añade `Construcciones Ejemplo S.L.` a «Términos propios» y comprueba el procedimiento.
+4. `04_escaneado_sin_texto.pdf`: comprueba que carga como PDF escaneado y permite ocultar una zona manualmente.
+5. Comprueba que el PDF de salida tiene las mismas páginas y dimensiones; que `pdftotext` devuelve los marcadores y no los datos ocultados; y que `pdfinfo` no muestra título, autor ni metadatos del original.
+6. Abre el resultado en Chrome, Edge y Acrobat Reader.
+7. Comprueba que el Word, texto, tabla de equivalencias y «Continuar un caso» siguen funcionando.
+
+No publiques la actualización ni uses documentos reales hasta completar tus propias pruebas.
 
 ## Estructura
 
-```
+```text
 xln-anonimizador/
-├── Anonimizador.html   # Toda la aplicación: configuración, interfaz y lógica
-├── LEEME.txt           # Instrucciones para el usuario final
+├── Anonimizador.html
 ├── README.md
-├── ejemplos/           # Documentos de prueba con datos inventados (Word, PDF y PDF escaneado)
-└── lib/                # Librerías de terceros (no se modifican)
-    ├── mammoth.browser.min.js   # Lectura de .docx (mammoth 1.13.1, BSD-2-Clause)
-    ├── jszip.min.js             # Escritura de .docx (JSZip 3.10.2, MIT)
-    ├── pdf.min.js               # Lectura de .pdf (pdf.js 6.5.438, Apache-2.0)
-    └── pdf.worker.min.js        # Motor de pdf.js, ejecutado en el hilo principal
+├── LEEME.txt
+├── CHANGELOG.md
+├── VERSION
+├── ejemplos/
+│   ├── 01_demanda.docx / .pdf
+│   ├── 02_contrato_arrendamiento.docx / .pdf
+│   ├── 03_burofax.docx / .pdf
+│   └── 04_escaneado_sin_texto.pdf
+└── lib/
+    ├── mammoth.browser.min.js
+    ├── jszip.min.js
+    ├── pdf.min.js
+    └── pdf.worker.min.js
 ```
 
-## Modificarlo
+## Librerías y licencias
 
-Todo lo editable está en `Anonimizador.html`. Para añadir un tipo de dato, basta con copiar un bloque de la lista `TIPOS_DE_DATO` y cambiar su nombre, marcador y expresión regular. Si la expresión tiene un grupo con nombre `(?<v>…)`, solo se oculta esa parte; por ejemplo, el número y no la palabra «colegiado».
+- [pdf.js](https://github.com/mozilla/pdf.js), Mozilla: Apache-2.0 (`lib/LICENSE-pdfjs.txt`).
+- [mammoth.js](https://github.com/mwilliamson/mammoth.js), Michael Williamson: BSD-2-Clause (`lib/LICENSE-mammoth.txt`).
+- [JSZip](https://github.com/Stuk/jszip): MIT o GPLv3, a elegir (`lib/LICENSE-jszip.txt`).
 
-El fichero se mantiene pequeño a propósito, para poder pasárselo entero a una IA y pedirle cambios.
+La generación del PDF de salida se implementa en el propio `Anonimizador.html`, sin añadir una dependencia de generación PDF ni cargar código externo. Se conserva pdf.js para leer, posicionar y rasterizar el PDF.
 
-### Cómo se conserva el formato de Word
+## Desarrollo
 
-Un `.docx` es un zip con XML. Word parte el texto en trozos (`<w:t>`) con formato propio, y un mismo dato puede quedar repartido entre varios. La app trabaja párrafo a párrafo: une el texto, detecta los datos sobre el párrafo completo y reparte el cambio entre los trozos sin tocar el formato. Procesa el cuerpo, las cabeceras, los pies, las notas al pie y las notas finales.
+El código editable está en `Anonimizador.html`. La estructura sigue siendo una aplicación HTML local con scripts clásicos, para que funcione desde `file://`.
 
-### Por qué pdf.js va empaquetado
-
-Las versiones actuales de pdf.js solo se distribuyen como módulos ES, y Chrome no carga módulos desde `file://`. Por eso se empaquetaron con esbuild como scripts clásicos, y el worker se expone en `globalThis.pdfjsWorker` para que pdf.js funcione sin Web Worker. Para regenerarlos:
+Para regenerar los bundles locales existentes de pdf.js, Mammoth y JSZip:
 
 ```bash
 npm install pdfjs-dist mammoth jszip esbuild
@@ -79,9 +128,4 @@ cp node_modules/mammoth/mammoth.browser.min.js node_modules/jszip/dist/jszip.min
 
 - **Xosé Brais Noya García** ([@xoseng](https://github.com/xoseng))
 - **Claude** (Anthropic), coautor
-
-## Licencias de terceros
-
-- [pdf.js](https://github.com/mozilla/pdf.js), de Mozilla: Apache-2.0 (`lib/LICENSE-pdfjs.txt`)
-- [mammoth.js](https://github.com/mwilliamson/mammoth.js), de Michael Williamson: BSD-2-Clause (`lib/LICENSE-mammoth.txt`)
-- [JSZip](https://github.com/Stuk/jszip): MIT o GPLv3, a elegir (`lib/LICENSE-jszip.txt`)
+- **ChatGPT** (OpenAI), implementación de la funcionalidad PDF de la versión 2.0.0

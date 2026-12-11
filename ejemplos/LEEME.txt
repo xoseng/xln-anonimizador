@@ -1,4 +1,5 @@
-DOCUMENTOS DE EJEMPLO - todos los datos son INVENTADOS
+DOCUMENTOS DE EJEMPLO — todos los datos son INVENTADOS
+======================================================
 
 Sirven para probar el anonimizador. Marca todas las casillas (también
 "Nº de procedimiento", "Matrículas" y "Fechas", que vienen desactivadas).
@@ -20,10 +21,18 @@ Sirven para probar el anonimizador. Marca todas las casillas (también
   0034, "expediente nº 456/2025", "diligencias previas 789/2024", "col. 4821".
 
 04_escaneado_sin_texto.pdf
-  PDF hecho de una imagen: el programa debe avisar de que no puede leerlo.
+  PDF hecho de una imagen. No tiene capa de texto ni OCR en esta versión.
+  Debe permitir cargar la página y ocultar información arrastrando rectángulos
+  con la herramienta "Ocultación manual".
 
-PRUEBA DE IDA Y VUELTA CON FORMATO
+PRUEBA DE IDA Y VUELTA CON FORMATO (WORD)
   1. Carga 02_contrato_arrendamiento.docx y pulsa "Descargar Word anonimizado".
   2. Guarda la tabla de equivalencias.
   3. En "2. Desanonimizar", carga la tabla y arrastra el Word anonimizado.
   4. El Word restaurado debe ser igual al original, con su formato.
+
+PRUEBA DE PDF
+  1. Carga cada PDF y navega por todas sus páginas.
+  2. Revisa las zonas detectadas y añade una zona manual sobre un dato inventado.
+  3. Descarga el PDF anonimizado y la tabla.
+  4. Comprueba el número de páginas, el tamaño y el texto extraído con pdftotext.
